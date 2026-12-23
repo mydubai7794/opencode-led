@@ -135,8 +135,13 @@ function getClient() {
     client.on("connect", () => {
       log("MQTT 已连接");
       client.subscribe(PROJECT_TOPIC, { qos: 1 }, (err) => {
-        if (err) log("协调订阅失败: " + err.message);
-        else log("已订阅协调 topic: " + PROJECT_TOPIC);
+        if (err) {
+          log("协调订阅失败: " + err.message);
+        } else {
+          log("已订阅协调 topic: " + PROJECT_TOPIC);
+          // 订阅就绪后再广播一次当前状态，确保启动/重连阶段发出的消息能被自身协调器收到并覆盖陈旧 retain 状态
+          publishProject(lastPublishedState || "idle", "mqtt ready", { force: true });
+        }
       });
       client.subscribe(ALIVE_TOPIC, { qos: 1 }, (err) => {
         if (err) log("alive 订阅失败: " + err.message);
@@ -562,6 +567,8 @@ function cleanup() {
   if (client && !client.disconnected && !client.closed) {
     try {
       publishProject("idle", "process exit", { force: true });
+      projectStates.set(PROJECT_ID, { state: "idle", ts: Date.now() });
+      broadcastWinnerIfChanged();
     } catch {}
   }
   if (client) client.end(false);
